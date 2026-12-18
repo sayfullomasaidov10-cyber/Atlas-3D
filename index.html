@@ -1,0 +1,1654 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Космический 3D-Глобус — Энциклопедия 195 стран мира</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-space: #020617;
+      --glass-bg: rgba(15, 23, 42, 0.72);
+      --glass-border: rgba(148, 163, 184, 0.22);
+      --text-main: #f8fafc;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: var(--bg-space);
+      color: var(--text-main);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      user-select: none;
+    }
+
+    /* Космический фон со звёздами */
+    #stars-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    .nebula-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      background:
+        radial-gradient(ellipse 60% 50% at 75% 45%, rgba(14, 165, 233, 0.14) 0%, transparent 65%),
+        radial-gradient(ellipse 50% 45% at 20% 75%, rgba(99, 102, 241, 0.12) 0%, transparent 60%),
+        radial-gradient(ellipse 40% 35% at 85% 80%, rgba(16, 185, 129, 0.08) 0%, transparent 55%);
+    }
+
+    /* 3D Глобус */
+    #globe-container {
+      position: fixed;
+      inset: 0;
+      z-index: 2;
+      width: 100%;
+      height: 100%;
+      cursor: grab;
+      transition: opacity 0.45s ease;
+    }
+    #globe-container:active {
+      cursor: grabbing;
+    }
+
+    .glass-panel {
+      background: var(--glass-bg);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid var(--glass-border);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+
+    /* Левая компактная панель с полукругом */
+    #selector-panel {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: min(36vw, 410px);
+      height: 100%;
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      pointer-events: none;
+      transition: transform 0.9s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.7s ease;
+    }
+    #selector-panel.hidden-left {
+      transform: translateX(-110%);
+      opacity: 0;
+      pointer-events: none !important;
+    }
+
+    .semicircle-arc {
+      position: absolute;
+      left: -275px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 510px;
+      height: 510px;
+      border-radius: 50%;
+      border: 1.5px solid rgba(56, 189, 248, 0.25);
+      box-shadow: 0 0 60px rgba(56, 189, 248, 0.12), inset 0 0 40px rgba(56, 189, 248, 0.08);
+      pointer-events: none;
+    }
+    .semicircle-arc::after {
+      content: '';
+      position: absolute;
+      inset: 18px;
+      border-radius: 50%;
+      border: 1px dashed rgba(56, 189, 248, 0.18);
+    }
+
+    #wheel-viewport {
+      position: relative;
+      width: 100%;
+      height: 68vh;
+      max-height: 620px;
+      pointer-events: auto;
+      touch-action: none;
+      overflow: visible;
+    }
+
+    .wheel-item {
+      position: absolute;
+      left: 24px;
+      top: 50%;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 11px;
+      border-radius: 9999px;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
+      font-size: clamp(0.75rem, 0.92vw, 0.9rem);
+      color: rgba(226, 232, 240, 0.65);
+    }
+    .wheel-item:hover {
+      color: #ffffff;
+    }
+    .wheel-item.active {
+      color: #ffffff;
+      font-weight: 700;
+      font-size: clamp(0.9rem, 1.12vw, 1.08rem);
+      background: linear-gradient(90deg, rgba(14, 165, 233, 0.35), rgba(56, 189, 248, 0.14));
+      border: 1px solid rgba(56, 189, 248, 0.65);
+      box-shadow: 0 0 24px rgba(56, 189, 248, 0.38);
+      padding: 6px 14px;
+      z-index: 5;
+    }
+
+    .active-pointer {
+      position: absolute;
+      left: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #38bdf8;
+      box-shadow: 0 0 18px #38bdf8, 0 0 36px rgba(56, 189, 248, 0.8);
+      z-index: 6;
+      pointer-events: none;
+    }
+
+    .selector-header {
+      position: fixed;
+      top: clamp(14px, 2.5vh, 26px);
+      left: clamp(14px, 2vw, 26px);
+      z-index: 15;
+      transition: transform 0.8s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.6s ease;
+    }
+    .selector-header.hidden-left {
+      transform: translateX(-120%);
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    #confirm-card {
+      position: fixed;
+      left: clamp(14px, 2vw, 32px);
+      bottom: clamp(16px, 3vh, 32px);
+      z-index: 14;
+      width: min(315px, calc(100vw - 28px));
+      transition: transform 0.8s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.6s ease;
+    }
+    #confirm-card.hidden-left {
+      transform: translateY(140%);
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .wheel-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(15, 23, 42, 0.78);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      color: #e0f2fe;
+      font-size: 0.95rem;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .wheel-btn:hover {
+      background: rgba(14, 165, 233, 0.32);
+      border-color: #38bdf8;
+      transform: scale(1.08);
+    }
+
+    /* Кнопка «Карта» */
+    #open-map-btn {
+      position: fixed;
+      bottom: clamp(16px, 3vh, 30px);
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 18;
+      transition: all 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    #open-map-btn.hidden-btn {
+      opacity: 0;
+      transform: translate(-50%, 130%);
+      pointer-events: none;
+    }
+
+    /* Панель режима «Карта» (2D / 3D) */
+    #map-mode-bar {
+      position: fixed;
+      top: clamp(14px, 2.5vh, 26px);
+      left: 50%;
+      transform: translate(-50%, -120%);
+      z-index: 28;
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      max-width: calc(100vw - 28px);
+    }
+    #map-mode-bar.visible {
+      opacity: 1;
+      transform: translate(-50%, 0);
+      pointer-events: auto;
+    }
+
+    #map2d-container {
+      position: fixed;
+      inset: 0;
+      z-index: 6;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.55s ease;
+      background: radial-gradient(circle at 50% 45%, rgba(14, 165, 233, 0.08) 0%, rgba(2, 5, 16, 0.96) 75%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 80px 14px 24px;
+    }
+    #map2d-container.visible {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    #map2d-canvas {
+      width: 100%;
+      height: 100%;
+      max-width: 1400px;
+      max-height: 760px;
+      border-radius: 20px;
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+      cursor: grab;
+      background: #030b1c;
+    }
+    #map2d-canvas:active {
+      cursor: grabbing;
+    }
+
+    .map-toggle-btn {
+      padding: 7px 16px;
+      border-radius: 9999px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: #cbd5e1;
+      transition: all 0.2s ease;
+      cursor: pointer;
+    }
+    .map-toggle-btn.active {
+      background: linear-gradient(135deg, #0ea5e9, #2563eb);
+      color: #ffffff;
+      box-shadow: 0 0 18px rgba(14, 165, 233, 0.5);
+    }
+
+    #map-tooltip {
+      position: fixed;
+      z-index: 40;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.15s ease;
+      font-size: 0.78rem;
+      padding: 6px 12px;
+      border-radius: 9999px;
+    }
+    #map-tooltip.visible {
+      opacity: 1;
+    }
+
+    /* Кнопка «Домой» */
+    #home-btn {
+      position: fixed;
+      top: clamp(14px, 2.5vh, 26px);
+      left: clamp(14px, 2.5vw, 28px);
+      z-index: 30;
+      opacity: 0;
+      transform: translateY(-20px);
+      pointer-events: none;
+      transition: all 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    #home-btn.visible {
+      opacity: 1;
+      transform: translateY(0);
+      pointer-events: auto;
+    }
+
+    /* Панель презентации */
+    #country-presentation {
+      position: fixed;
+      top: 0;
+      right: 0;
+      width: min(46vw, 560px);
+      height: 100%;
+      z-index: 20;
+      opacity: 0;
+      transform: translateX(105%);
+      pointer-events: none;
+      transition: transform 0.9s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.7s ease;
+      display: flex;
+      flex-direction: column;
+    }
+    #country-presentation.visible {
+      opacity: 1;
+      transform: translateX(0);
+      pointer-events: auto;
+    }
+
+    #slides-scroller {
+      width: 100%;
+      height: 100%;
+      overflow-y: auto;
+      scroll-snap-type: y mandatory;
+      scroll-behavior: smooth;
+      scrollbar-width: none;
+      padding: clamp(68px, 8vh, 84px) clamp(14px, 2.2vw, 28px) clamp(24px, 4vh, 38px);
+    }
+    #slides-scroller::-webkit-scrollbar {
+      display: none;
+    }
+
+    .slide-card {
+      scroll-snap-align: start;
+      scroll-snap-stop: always;
+      min-height: calc(100vh - 110px);
+      margin-bottom: 24px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      border-radius: 24px;
+      padding: clamp(18px, 2.6vw, 30px);
+    }
+
+    #slide-dots {
+      position: fixed;
+      right: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      z-index: 25;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.5s ease;
+    }
+    #slide-dots.visible {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .slide-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 9999px;
+      background: rgba(148, 163, 184, 0.4);
+      cursor: pointer;
+      transition: all 0.25s ease;
+    }
+    .slide-dot.active {
+      height: 26px;
+      background: #38bdf8;
+      box-shadow: 0 0 14px #38bdf8;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #0ea5e9 0%, #2563eb 100%);
+      box-shadow: 0 8px 25px rgba(14, 165, 233, 0.4);
+      transition: all 0.25s ease;
+    }
+    .btn-primary:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 12px 32px rgba(14, 165, 233, 0.6);
+    }
+
+    #time-badge {
+      position: fixed;
+      top: clamp(14px, 2.5vh, 26px);
+      right: clamp(14px, 2.5vw, 28px);
+      z-index: 15;
+    }
+
+    @media (max-width: 900px) {
+      #selector-panel {
+        width: 100%;
+        height: 48vh;
+        top: auto;
+        bottom: 0;
+        justify-content: flex-end;
+      }
+      .semicircle-arc {
+        left: 50%;
+        top: 100%;
+        transform: translate(-50%, -32%);
+        width: 420px;
+        height: 420px;
+      }
+      #wheel-viewport {
+        height: 210px;
+        overflow: hidden;
+      }
+      .wheel-item {
+        left: 50% !important;
+      }
+      .active-pointer {
+        display: none;
+      }
+      #confirm-card {
+        left: 50%;
+        bottom: 58px;
+        transform: translateX(-50%);
+        width: calc(100vw - 24px);
+        max-width: 390px;
+      }
+      #confirm-card.hidden-left {
+        transform: translate(-50%, 140%);
+      }
+      #open-map-btn {
+        bottom: 10px;
+        padding: 8px 18px;
+        font-size: 0.85rem;
+      }
+      #country-presentation {
+        width: 100%;
+        height: 58vh;
+        top: auto;
+        bottom: 0;
+        transform: translateY(105%);
+      }
+      #country-presentation.visible {
+        transform: translateY(0);
+      }
+      #slides-scroller {
+        padding: 16px 14px 28px;
+      }
+      .slide-card {
+        min-height: calc(58vh - 40px);
+        margin-bottom: 16px;
+        padding: 18px;
+      }
+      #slide-dots {
+        top: auto;
+        bottom: 58vh;
+        right: 50%;
+        transform: translate(50%, -10px);
+        flex-direction: row;
+      }
+      .slide-dot.active {
+        width: 24px;
+        height: 8px;
+      }
+    }
+
+    @media (min-width: 1800px) {
+      #selector-panel { width: 520px; }
+      #country-presentation { width: 680px; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="stars-canvas"></canvas>
+  <div class="nebula-overlay"></div>
+  <div id="globe-container"></div>
+
+  <div id="time-badge" class="glass-panel rounded-full px-4 py-2 flex items-center gap-2.5 text-xs sm:text-sm">
+    <span class="w-2.5 h-2.5 rounded-full bg-amber-400 shadow-[0_0_10px_#fbbf24]"></span>
+    <span class="text-slate-300 hidden sm:inline">Солнце UTC:</span>
+    <span id="utc-clock" class="font-semibold text-white tabular-nums">--:--:--</span>
+  </div>
+
+  <div id="selector-header" class="selector-header flex flex-col gap-3">
+    <div class="flex items-center gap-2.5">
+      <div class="w-9 h-9 rounded-xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-lg shadow-[0_0_20px_rgba(56,189,248,0.25)]">🌍</div>
+      <div>
+        <h1 class="text-base sm:text-xl font-bold tracking-tight text-white leading-tight">Атлас Земли 3D</h1>
+        <p class="text-[11px] sm:text-xs text-sky-300/80">195 стран • реальный день и ночь</p>
+      </div>
+    </div>
+
+    <div class="relative w-56 sm:w-64">
+      <input
+        id="search-input"
+        type="text"
+        placeholder="Поиск страны..."
+        autocomplete="off"
+        class="w-full glass-panel rounded-full pl-9 pr-4 py-2 text-xs sm:text-sm text-white placeholder-slate-400 focus:outline-none focus:border-sky-400 transition"
+      />
+      <svg class="w-4 h-4 text-sky-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z"/>
+      </svg>
+      <div id="search-results" class="hidden absolute left-0 right-0 mt-2 glass-panel rounded-2xl max-h-56 overflow-y-auto p-1.5 z-50"></div>
+    </div>
+  </div>
+
+  <section id="selector-panel" aria-label="Выбор страны">
+    <div class="semicircle-arc"></div>
+    <div id="wheel-viewport">
+      <div class="active-pointer"></div>
+      <div id="wheel-items-container"></div>
+    </div>
+  </section>
+
+  <div id="confirm-card" class="glass-panel rounded-3xl p-3.5 sm:p-4 flex flex-col gap-2.5">
+    <div class="flex items-center justify-between gap-2.5">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <span id="preview-flag" class="text-2xl sm:text-3xl shrink-0">🇷🇺</span>
+        <div class="min-w-0">
+          <div class="text-[10px] uppercase tracking-wider text-sky-300/80 font-medium">Выбрана страна</div>
+          <div id="preview-name" class="text-base sm:text-lg font-bold text-white truncate">Россия</div>
+          <div id="preview-meta" class="text-[11px] text-slate-300 truncate">Столица: Москва • Европа и Азия</div>
+        </div>
+      </div>
+      <div class="flex flex-col gap-1 shrink-0">
+        <button id="wheel-prev" class="wheel-btn" title="Предыдущая страна">▲</button>
+        <button id="wheel-next" class="wheel-btn" title="Следующая страна">▼</button>
+      </div>
+    </div>
+
+    <button id="confirm-btn" class="btn-primary w-full py-2.5 rounded-2xl font-semibold text-white text-sm flex items-center justify-center gap-2 cursor-pointer">
+      <span>Подтвердить и исследовать</span>
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6"/>
+      </svg>
+    </button>
+  </div>
+
+  <button id="open-map-btn" class="glass-panel rounded-full px-6 py-3 flex items-center gap-2.5 text-sm sm:text-base font-semibold text-white hover:border-sky-400 hover:bg-sky-500/25 shadow-[0_0_30px_rgba(56,189,248,0.28)] cursor-pointer">
+    <svg class="w-5 h-5 text-sky-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+      <path stroke-linecap="round" stroke-linejoin="round" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"/>
+    </svg>
+    <span>Карта</span>
+  </button>
+
+  <div id="map-mode-bar">
+    <div class="glass-panel rounded-full p-1 flex items-center gap-1">
+      <button id="mode-3d-btn" class="map-toggle-btn active" type="button">3D Глобус</button>
+      <button id="mode-2d-btn" class="map-toggle-btn" type="button">2D Карта</button>
+    </div>
+    <div class="relative w-56 sm:w-64">
+      <input
+        id="map-search-input"
+        type="text"
+        placeholder="Поиск страны..."
+        autocomplete="off"
+        class="w-full glass-panel rounded-full pl-9 pr-4 py-2 text-xs sm:text-sm text-white placeholder-slate-400 focus:outline-none focus:border-sky-400 transition"
+      />
+      <svg class="w-4 h-4 text-sky-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z"/>
+      </svg>
+      <div id="map-search-results" class="hidden absolute left-0 right-0 mt-2 glass-panel rounded-2xl max-h-56 overflow-y-auto p-1.5 z-50"></div>
+    </div>
+  </div>
+
+  <div id="map2d-container">
+    <canvas id="map2d-canvas"></canvas>
+  </div>
+  <div id="map-tooltip" class="glass-panel text-white font-medium"></div>
+
+  <button id="home-btn" class="glass-panel rounded-full px-4 py-2.5 flex items-center gap-2 text-sm font-semibold text-white hover:border-sky-400 hover:bg-sky-500/20 cursor-pointer">
+    <svg class="w-4 h-4 text-sky-400" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+      <path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-4 0a1 1 0 01-1-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 01-1 1h-2z"/>
+    </svg>
+    <span>Домой</span>
+  </button>
+
+  <div id="slide-dots" aria-label="Навигация по слайдам">
+    <div class="slide-dot active" data-slide="0" title="Основное и погода"></div>
+    <div class="slide-dot" data-slide="1" title="Население и города"></div>
+    <div class="slide-dot" data-slide="2" title="Экономика и производство"></div>
+    <div class="slide-dot" data-slide="3" title="Полезные ископаемые"></div>
+    <div class="slide-dot" data-slide="4" title="Интересные факты"></div>
+  </div>
+
+  <aside id="country-presentation" aria-label="Информация о стране">
+    <div id="slides-scroller">
+      <article class="slide-card glass-panel" data-index="0">
+        <div class="flex items-center justify-between gap-2 mb-3">
+          <span class="px-3 py-1 rounded-full bg-sky-500/20 border border-sky-400/30 text-[11px] font-semibold uppercase tracking-wider text-sky-300">Слайд 1 / 5 • Обзор</span>
+          <span id="c-region-badge" class="text-xs text-slate-300">Регион</span>
+        </div>
+        <div class="flex items-center gap-4 mb-4">
+          <span id="c-flag" class="text-5xl sm:text-6xl drop-shadow-lg">🇷🇺</span>
+          <div>
+            <h2 id="c-name" class="text-2xl sm:text-3xl font-extrabold text-white leading-tight">Россия</h2>
+            <p class="text-sm text-sky-300 mt-0.5">Столица: <strong id="c-capital" class="text-white">Москва</strong></p>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3 mb-4">
+          <div class="rounded-2xl bg-slate-900/60 border border-white/10 p-3.5">
+            <div class="text-[11px] text-slate-400 uppercase tracking-wider">Местное время</div>
+            <div id="c-local-time" class="text-xl sm:text-2xl font-bold text-white tabular-nums mt-1">--:--</div>
+            <div id="c-utc-offset" class="text-[11px] text-sky-300 mt-0.5">UTC+0</div>
+          </div>
+          <div class="rounded-2xl bg-slate-900/60 border border-white/10 p-3.5">
+            <div class="text-[11px] text-slate-400 uppercase tracking-wider">Погода сейчас</div>
+            <div class="flex items-baseline gap-2 mt-1">
+              <span id="c-temp" class="text-xl sm:text-2xl font-bold text-amber-300">--°C</span>
+              <span id="c-weather-icon" class="text-lg">⛅</span>
+            </div>
+            <div id="c-weather-desc" class="text-[11px] text-slate-300 mt-0.5 truncate">Загрузка…</div>
+          </div>
+        </div>
+        <div class="rounded-2xl bg-slate-900/50 border border-white/10 p-3.5 mb-3">
+          <div class="text-xs font-semibold text-sky-300 mb-2">Климат по сезонам</div>
+          <div id="c-seasons" class="grid grid-cols-2 gap-2 text-xs text-slate-200"></div>
+        </div>
+        <div class="mt-2 flex items-center justify-center gap-1.5 text-xs text-sky-300/80 animate-bounce">
+          <span>Листайте вниз для продолжения</span><span>↓</span>
+        </div>
+      </article>
+
+      <article class="slide-card glass-panel" data-index="1">
+        <span class="self-start px-3 py-1 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-[11px] font-semibold uppercase tracking-wider text-indigo-300 mb-4">Слайд 2 / 5 • Население</span>
+        <h3 class="text-2xl font-bold text-white mb-4">Население и города</h3>
+        <div class="grid grid-cols-2 gap-3 mb-4">
+          <div class="rounded-2xl bg-slate-900/60 border border-white/10 p-3.5"><div class="text-[11px] text-slate-400">Численность</div><div id="c-pop" class="text-lg sm:text-xl font-bold text-white mt-1">—</div></div>
+          <div class="rounded-2xl bg-slate-900/60 border border-white/10 p-3.5"><div class="text-[11px] text-slate-400">Площадь</div><div id="c-area" class="text-lg sm:text-xl font-bold text-white mt-1">—</div></div>
+          <div class="rounded-2xl bg-slate-900/60 border border-white/10 p-3.5"><div class="text-[11px] text-slate-400">Плотность</div><div id="c-density" class="text-lg sm:text-xl font-bold text-sky-300 mt-1">—</div></div>
+          <div class="rounded-2xl bg-slate-900/60 border border-white/10 p-3.5"><div class="text-[11px] text-slate-400">Крупных городов</div><div id="c-cities-count" class="text-lg sm:text-xl font-bold text-emerald-300 mt-1">—</div></div>
+        </div>
+        <div class="rounded-2xl bg-slate-900/50 border border-white/10 p-4 mb-3">
+          <div class="text-xs font-semibold text-indigo-300 mb-1.5">Крупнейшие города</div>
+          <div id="c-cities" class="flex flex-wrap gap-2 text-xs"></div>
+        </div>
+        <div class="grid grid-cols-2 gap-3 text-xs">
+          <div class="rounded-2xl bg-slate-900/50 border border-white/10 p-3"><span class="text-slate-400 block mb-0.5">Официальный язык</span><strong id="c-lang" class="text-white text-sm">—</strong></div>
+          <div class="rounded-2xl bg-slate-900/50 border border-white/10 p-3"><span class="text-slate-400 block mb-0.5">Валюта</span><strong id="c-currency" class="text-white text-sm">—</strong></div>
+        </div>
+      </article>
+
+      <article class="slide-card glass-panel" data-index="2">
+        <span class="self-start px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-[11px] font-semibold uppercase tracking-wider text-emerald-300 mb-4">Слайд 3 / 5 • Экономика</span>
+        <h3 class="text-2xl font-bold text-white mb-3">Производство и экспорт</h3>
+        <p id="c-econ-summary" class="text-sm text-slate-300 leading-relaxed mb-4"></p>
+        <div class="rounded-2xl bg-slate-900/50 border border-white/10 p-4 mb-3">
+          <div class="text-xs font-semibold text-emerald-300 mb-2">Что производит страна</div>
+          <div id="c-products" class="flex flex-wrap gap-2 text-xs"></div>
+        </div>
+        <div class="rounded-2xl bg-slate-900/50 border border-white/10 p-4">
+          <div class="text-xs font-semibold text-sky-300 mb-2">Главные экспортные товары</div>
+          <div id="c-exports" class="text-sm text-slate-200 leading-relaxed"></div>
+        </div>
+      </article>
+
+      <article class="slide-card glass-panel" data-index="3">
+        <span class="self-start px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/30 text-[11px] font-semibold uppercase tracking-wider text-amber-300 mb-4">Слайд 4 / 5 • Ресурсы</span>
+        <h3 class="text-2xl font-bold text-white mb-3">Полезные ископаемые</h3>
+        <p class="text-sm text-slate-300 mb-4">Ключевые природные богатства, добываемые на территории государства.</p>
+        <div id="c-resources" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-4"></div>
+        <div class="rounded-2xl bg-amber-500/10 border border-amber-400/25 p-4 text-xs sm:text-sm text-amber-100 leading-relaxed" id="c-resources-note"></div>
+      </article>
+
+      <article class="slide-card glass-panel" data-index="4">
+        <span class="self-start px-3 py-1 rounded-full bg-fuchsia-500/20 border border-fuchsia-400/30 text-[11px] font-semibold uppercase tracking-wider text-fuchsia-300 mb-4">Слайд 5 / 5 • Факты</span>
+        <h3 class="text-2xl font-bold text-white mb-3">Культура, география и факты</h3>
+        <div class="rounded-2xl bg-slate-900/50 border border-white/10 p-4 mb-3">
+          <div class="text-xs font-semibold text-fuchsia-300 mb-1">Координаты центра / столицы</div>
+          <div id="c-coords" class="text-sm font-mono text-white">—</div>
+        </div>
+        <ul id="c-facts" class="space-y-2.5 text-sm text-slate-200 leading-relaxed"></ul>
+        <button id="home-btn-bottom" class="mt-6 w-full py-3 rounded-2xl border border-sky-400/40 bg-sky-500/15 hover:bg-sky-500/30 text-sky-200 font-semibold text-sm transition cursor-pointer">
+          ↩ Вернуться к выбору всех стран
+        </button>
+      </article>
+    </div>
+  </aside>
+
+  <script>
+    // 1. Все 195 стран мира (по русскому алфавиту)
+    const RAW_COUNTRIES = [
+      ["Австралия","🇦🇺","Канберра",-35.28,149.13,10,26.6,7692024,"Океания","Английский","AUD"],
+      ["Австрия","🇦🇹","Вена",48.21,16.37,1,9.1,83879,"Европа","Немецкий","EUR"],
+      ["Азербайджан","🇦🇿","Баку",40.41,49.87,4,10.2,86600,"Азия и Кавказ","Азербайджанский","AZN"],
+      ["Албания","🇦🇱","Тирана",41.33,19.82,1,2.8,28748,"Европа","Албанский","ALL"],
+      ["Алжир","🇩🇿","Алжир",36.75,3.04,1,45.6,2381741,"Африка","Арабский, берберский","DZD"],
+      ["Ангола","🇦🇴","Луанда",-8.84,13.23,1,36.7,1246700,"Африка","Португальский","AOA"],
+      ["Андорра","🇦🇩","Андорра-ла-Велья",42.51,1.52,1,0.08,468,"Европа","Каталанский","EUR"],
+      ["Антигуа и Барбуда","🇦🇬","Сент-Джонс",17.12,-61.85,-4,0.09,442,"Америка","Английский","XCD"],
+      ["Аргентина","🇦🇷","Буэнос-Айрес",-34.60,-58.38,-3,46.0,2780400,"Америка","Испанский","ARS"],
+      ["Армения","🇦🇲","Ереван",40.18,44.51,4,2.8,29743,"Азия и Кавказ","Армянский","AMD"],
+      ["Афганистан","🇦🇫","Кабул",34.55,69.21,4.5,42.2,652864,"Азия","Пушту, дари","AFN"],
+      ["Багамские Острова","🇧🇸","Нассау",25.05,-77.35,-5,0.41,13943,"Америка","Английский","BSD"],
+      ["Бангладеш","🇧🇩","Дакка",23.81,90.41,6,173.0,148460,"Азия","Бенгальский","BDT"],
+      ["Барбадос","🇧🇧","Бриджтаун",13.11,-59.60,-4,0.28,430,"Америка","Английский","BBD"],
+      ["Бахрейн","🇧🇭","Манама",26.22,50.59,3,1.5,786,"Ближний Восток","Арабский","BHD"],
+      ["Беларусь","🇧🇾","Минск",53.90,27.56,3,9.2,207600,"Европа","Белорусский, русский","BYN"],
+      ["Белиз","🇧🇿","Бельмопан",17.25,-88.77,-6,0.41,22966,"Америка","Английский","BZD"],
+      ["Бельгия","🇧🇪","Брюссель",50.85,4.35,1,11.7,30528,"Европа","Нидерландский, французский","EUR"],
+      ["Бенин","🇧🇯","Порто-Ново",6.50,2.63,1,13.7,114763,"Африка","Французский","XOF"],
+      ["Болгария","🇧🇬","София",42.70,23.32,2,6.4,110994,"Европа","Болгарский","BGN"],
+      ["Боливия","🇧🇴","Сукре",-19.02,-65.26,-4,12.4,1098581,"Америка","Испанский","BOB"],
+      ["Босния и Герцеговина","🇧🇦","Сараево",43.86,18.41,1,3.2,51197,"Европа","Боснийский, сербский","BAM"],
+      ["Ботсвана","🇧🇼","Габороне",-24.63,25.92,2,2.7,581730,"Африка","Английский, тсвана","BWP"],
+      ["Бразилия","🇧🇷","Бразилиа",-15.79,-47.88,-3,216.4,8515767,"Америка","Португальский","BRL"],
+      ["Бруней","🇧🇳","Бандар-Сери-Бегаван",4.90,114.94,8,0.45,5765,"Азия","Малайский","BND"],
+      ["Буркина-Фасо","🇧🇫","Уагадугу",12.37,-1.52,0,23.3,274200,"Африка","Французский","XOF"],
+      ["Бурунди","🇧🇮","Гитега",-3.43,29.93,2,13.2,27834,"Африка","Рунди, французский","BIF"],
+      ["Бутан","🇧🇹","Тхимпху",27.47,89.64,6,0.79,38394,"Азия","Дзонг-кэ","BTN"],
+      ["Вануату","🇻🇺","Порт-Вила",-17.73,168.32,11,0.33,12189,"Океания","Бислама, английский","VUV"],
+      ["Ватикан","🇻🇦","Ватикан",41.90,12.45,1,0.001,0.49,"Европа","Латынь, итальянский","EUR"],
+      ["Великобритания","🇬🇧","Лондон",51.51,-0.13,0,67.7,242495,"Европа","Английский","GBP"],
+      ["Венгрия","🇭🇺","Будапешт",47.50,19.04,1,9.6,93030,"Европа","Венгерский","HUF"],
+      ["Венесуэла","🇻🇪","Каракас",10.48,-66.90,-4,28.8,916445,"Америка","Испанский","VES"],
+      ["Восточный Тимор","🇹🇱","Дили",-8.56,125.56,9,1.36,14874,"Азия","Тетум, португальский","USD"],
+      ["Вьетнам","🇻🇳","Ханой",21.03,105.85,7,99.5,331212,"Азия","Вьетнамский","VND"],
+      ["Габон","🇬🇦","Либревиль",0.42,9.47,1,2.4,267668,"Африка","Французский","XAF"],
+      ["Гаити","🇭🇹","Порт-о-Пренс",18.59,-72.31,-5,11.7,27750,"Америка","Французский, креольский","HTG"],
+      ["Гайана","🇬🇾","Джорджтаун",6.80,-58.16,-4,0.81,214969,"Америка","Английский","GYD"],
+      ["Гамбия","🇬🇲","Банжул",13.45,-16.58,0,2.7,11295,"Африка","Английский","GMD"],
+      ["Гана","🇬🇭","Аккра",5.60,-0.19,0,34.1,238533,"Африка","Английский","GHS"],
+      ["Гватемала","🇬🇹","Гватемала",14.63,-90.51,-6,18.1,108889,"Америка","Испанский","GTQ"],
+      ["Гвинея","🇬🇳","Конакри",9.64,-13.58,0,14.2,245857,"Африка","Французский","GNF"],
+      ["Гвинея-Бисау","🇬🇼","Бисау",11.86,-15.60,0,2.1,36125,"Африка","Португальский","XOF"],
+      ["Германия","🇩🇪","Берлин",52.52,13.40,1,84.4,357592,"Европа","Немецкий","EUR"],
+      ["Гондурас","🇭🇳","Тегусигальпа",14.07,-87.19,-6,10.6,112492,"Америка","Испанский","HNL"],
+      ["Гренада","🇬🇩","Сент-Джорджес",12.06,-61.75,-4,0.13,344,"Америка","Английский","XCD"],
+      ["Греция","🇬🇷","Афины",37.98,23.73,2,10.3,131957,"Европа","Греческий","EUR"],
+      ["Грузия","🇬🇪","Тбилиси",41.72,44.83,4,3.7,69700,"Азия и Кавказ","Грузинский","GEL"],
+      ["Дания","🇩🇰","Копенгаген",55.68,12.57,1,5.9,42933,"Европа","Датский","DKK"],
+      ["Джибути","🇩🇯","Джибути",11.59,43.15,3,1.1,23200,"Африка","Французский, арабский","DJF"],
+      ["Доминика","🇩🇲","Розо",15.30,-61.39,-4,0.07,751,"Америка","Английский","XCD"],
+      ["Доминиканская Республика","🇩🇴","Санто-Доминго",18.49,-69.93,-4,11.3,48671,"Америка","Испанский","DOP"],
+      ["Египет","🇪🇬","Каир",30.04,31.24,2,112.7,1002450,"Африка","Арабский","EGP"],
+      ["Замбия","🇿🇲","Лусака",-15.39,28.32,2,20.6,752618,"Африка","Английский","ZMW"],
+      ["Зимбабве","🇿🇼","Хараре",-17.83,31.05,2,16.7,390757,"Африка","Английский, шона","ZWL"],
+      ["Израиль","🇮🇱","Иерусалим",31.77,35.21,2,9.8,22072,"Ближний Восток","Иврит, арабский","ILS"],
+      ["Индия","🇮🇳","Нью-Дели",28.61,77.21,5.5,1428.6,3287263,"Азия","Хинди, английский","INR"],
+      ["Индонезия","🇮🇩","Джакарта",-6.21,106.85,7,277.5,1904569,"Азия","Индонезийский","IDR"],
+      ["Иордания","🇯🇴","Амман",31.95,35.93,3,11.3,89342,"Ближний Восток","Арабский","JOD"],
+      ["Ирак","🇮🇶","Багдад",33.31,44.36,3,45.5,438317,"Ближний Восток","Арабский, курдский","IQD"],
+      ["Иран","🇮🇷","Тегеран",35.69,51.39,3.5,89.2,1648195,"Ближний Восток","Персидский","IRR"],
+      ["Ирландия","🇮🇪","Дублин",53.35,-6.26,0,5.2,70273,"Европа","Ирландский, английский","EUR"],
+      ["Исландия","🇮🇸","Рейкьявик",64.15,-21.94,0,0.39,103000,"Европа","Исландский","ISK"],
+      ["Испания","🇪🇸","Мадрид",40.42,-3.70,1,48.3,505990,"Европа","Испанский","EUR"],
+      ["Италия","🇮🇹","Рим",41.90,12.50,1,58.8,301340,"Европа","Итальянский","EUR"],
+      ["Йемен","🇾🇪","Сана",15.37,44.19,3,34.4,527968,"Ближний Восток","Арабский","YER"],
+      ["Кабо-Верде","🇨🇻","Прая",14.93,-23.51,-1,0.6,4033,"Африка","Португальский","CVE"],
+      ["Казахстан","🇰🇿","Астана",51.17,71.47,5,20.0,2724900,"Азия","Казахский, русский","KZT"],
+      ["Камбоджа","🇰🇭","Пномпень",11.56,104.92,7,16.9,181035,"Азия","Кхмерский","KHR"],
+      ["Камерун","🇨🇲","Яунде",3.85,11.50,1,28.6,475442,"Африка","Французский, английский","XAF"],
+      ["Канада","🇨🇦","Оттава",45.42,-75.70,-5,40.1,9984670,"Америка","Английский, французский","CAD"],
+      ["Катар","🇶🇦","Доха",25.29,51.53,3,2.7,11586,"Ближний Восток","Арабский","QAR"],
+      ["Кения","🇰🇪","Найроби",-1.29,36.82,3,55.1,580367,"Африка","Суахили, английский","KES"],
+      ["Кипр","🇨🇾","Никосия",35.19,33.38,2,1.26,9251,"Европа","Греческий, турецкий","EUR"],
+      ["Кирибати","🇰🇮","Южная Тарава",1.33,172.98,12,0.13,811,"Океания","Английский, кирибати","AUD"],
+      ["Китай","🇨🇳","Пекин",39.90,116.41,8,1425.7,9596961,"Азия","Китайский","CNY"],
+      ["КНДР","🇰🇵","Пхеньян",39.04,125.76,9,26.2,120538,"Азия","Корейский","KPW"],
+      ["Колумбия","🇨🇴","Богота",4.71,-74.07,-5,52.1,1141748,"Америка","Испанский","COP"],
+      ["Коморы","🇰🇲","Морони",-11.72,43.25,3,0.85,1862,"Африка","Коморский, арабский","KMF"],
+      ["Конго (Республика)","🇨🇬","Браззавиль",-4.27,15.24,1,6.1,342000,"Африка","Французский","XAF"],
+      ["Конго (ДР)","🇨🇩","Киншаса",-4.44,15.27,1,102.3,2344858,"Африка","Французский","CDF"],
+      ["Коста-Рика","🇨🇷","Сан-Хосе",9.93,-84.09,-6,5.2,51100,"Америка","Испанский","CRC"],
+      ["Кот-д'Ивуар","🇨🇮","Ямусукро",6.83,-5.29,0,28.9,322463,"Африка","Французский","XOF"],
+      ["Куба","🇨🇺","Гавана",23.11,-82.37,-5,11.1,109884,"Америка","Испанский","CUP"],
+      ["Кувейт","🇰🇼","Эль-Кувейт",29.38,47.98,3,4.3,17818,"Ближний Восток","Арабский","KWD"],
+      ["Кыргызстан","🇰🇬","Бишкек",42.87,74.59,6,7.1,199951,"Азия","Киргизский, русский","KGS"],
+      ["Лаос","🇱🇦","Вьентьян",17.97,102.63,7,7.6,236800,"Азия","Лаосский","LAK"],
+      ["Латвия","🇱🇻","Рига",56.95,24.11,2,1.8,64589,"Европа","Латышский","EUR"],
+      ["Лесото","🇱🇸","Масеру",-29.32,27.48,2,2.3,30355,"Африка","Сесото, английский","LSL"],
+      ["Либерия","🇱🇷","Монровия",6.30,-10.80,0,5.4,111369,"Африка","Английский","LRD"],
+      ["Ливан","🇱🇧","Бейрут",33.89,35.50,2,5.3,10452,"Ближний Восток","Арабский","LBP"],
+      ["Ливия","🇱🇾","Триполи",32.89,13.19,2,6.9,1759540,"Африка","Арабский","LYD"],
+      ["Литва","🇱🇹","Вильнюс",54.69,25.28,2,2.8,65300,"Европа","Литовский","EUR"],
+      ["Лихтенштейн","🇱🇮","Вадуц",47.14,9.52,1,0.04,160,"Европа","Немецкий","CHF"],
+      ["Люксембург","🇱🇺","Люксембург",49.61,6.13,1,0.66,2586,"Европа","Люксембургский, французский","EUR"],
+      ["Маврикий","🇲🇺","Порт-Луи",-20.16,57.50,4,1.3,2040,"Африка","Английский, французский","MUR"],
+      ["Мавритания","🇲🇷","Нуакшот",18.07,-15.96,0,4.9,1030700,"Африка","Арабский","MRU"],
+      ["Мадагаскар","🇲🇬","Антананариву",-18.88,47.51,3,30.3,587041,"Африка","Малагасийский, французский","MGA"],
+      ["Малави","🇲🇼","Лилонгве",-13.97,33.77,2,20.9,118484,"Африка","Английский, чичева","MWK"],
+      ["Малайзия","🇲🇾","Куала-Лумпур",3.14,101.69,8,34.3,330803,"Азия","Малайский","MYR"],
+      ["Мали","🇲🇱","Бамако",12.64,-8.00,0,23.3,1240192,"Африка","Французский","XOF"],
+      ["Мальдивы","🇲🇻","Мале",4.18,73.51,5,0.52,298,"Азия","Дивехи","MVR"],
+      ["Мальта","🇲🇹","Валлетта",35.90,14.51,1,0.53,316,"Европа","Мальтийский, английский","EUR"],
+      ["Марокко","🇲🇦","Рабат",34.02,-6.84,1,37.8,446550,"Африка","Арабский, берберский","MAD"],
+      ["Маршалловы Острова","🇲🇭","Маджуро",7.11,171.18,12,0.04,181,"Океания","Маршалльский, английский","USD"],
+      ["Мексика","🇲🇽","Мехико",19.43,-99.13,-6,128.5,1964375,"Америка","Испанский","MXN"],
+      ["Микронезия","🇫🇲","Паликир",6.92,158.16,11,0.11,702,"Океания","Английский","USD"],
+      ["Мозамбик","🇲🇿","Мапуту",-25.97,32.57,2,33.9,801590,"Африка","Португальский","MZN"],
+      ["Молдова","🇲🇩","Кишинёв",47.01,28.86,2,2.5,33846,"Европа","Румынский","MDL"],
+      ["Монако","🇲🇨","Монако",43.73,7.42,1,0.04,2.02,"Европа","Французский","EUR"],
+      ["Монголия","🇲🇳","Улан-Батор",47.89,106.91,8,3.4,1564116,"Азия","Монгольский","MNT"],
+      ["Мьянма","🇲🇲","Нейпьидо",19.76,96.08,6.5,54.6,676578,"Азия","Бирманский","MMK"],
+      ["Намибия","🇳🇦","Виндхук",-22.56,17.08,2,2.6,825615,"Африка","Английский","NAD"],
+      ["Науру","🇳🇷","Ярен",-0.55,166.92,12,0.01,21,"Океания","Науруанский, английский","AUD"],
+      ["Непал","🇳🇵","Катманду",27.72,85.32,5.75,30.9,147516,"Азия","Непальский","NPR"],
+      ["Нигер","🇳🇪","Ниамей",13.51,2.13,1,27.2,1267000,"Африка","Французский","XOF"],
+      ["Нигерия","🇳🇬","Абуджа",9.08,7.40,1,223.8,923768,"Африка","Английский","NGN"],
+      ["Нидерланды","🇳🇱","Амстердам",52.37,4.90,1,17.9,41850,"Европа","Нидерландский","EUR"],
+      ["Никарагуа","🇳🇮","Манагуа",12.11,-86.24,-6,7.0,130375,"Америка","Испанский","NIO"],
+      ["Новая Зеландия","🇳🇿","Веллингтон",-41.29,174.78,12,5.2,268021,"Океания","Английский, маори","NZD"],
+      ["Норвегия","🇳🇴","Осло",59.91,10.75,1,5.5,385207,"Европа","Норвежский","NOK"],
+      ["ОАЭ","🇦🇪","Абу-Даби",24.45,54.38,4,9.5,83600,"Ближний Восток","Арабский","AED"],
+      ["Оман","🇴🇲","Маскат",23.59,58.41,4,4.6,309500,"Ближний Восток","Арабский","OMR"],
+      ["Пакистан","🇵🇰","Исламабад",33.68,73.05,5,240.5,881913,"Азия","Урду, английский","PKR"],
+      ["Палау","🇵🇼","Нгерулмуд",7.50,134.62,9,0.02,459,"Океания","Палау, английский","USD"],
+      ["Палестина","🇵🇸","Рамалла",31.90,35.20,2,5.4,6020,"Ближний Восток","Арабский","ILS"],
+      ["Панама","🇵🇦","Панама",8.98,-79.52,-5,4.5,75417,"Америка","Испанский","PAB"],
+      ["Папуа — Новая Гвинея","🇵🇬","Порт-Морсби",-9.44,147.18,10,10.3,462840,"Океания","Английский, ток-писин","PGK"],
+      ["Парагвай","🇵🇾","Асунсьон",-25.26,-57.58,-4,6.9,406752,"Америка","Испанский, гуарани","PYG"],
+      ["Перу","🇵🇪","Лима",-12.05,-77.04,-5,34.4,1285216,"Америка","Испанский","PEN"],
+      ["Польша","🇵🇱","Варшава",52.23,21.01,1,37.7,312696,"Европа","Польский","PLN"],
+      ["Португалия","🇵🇹","Лиссабон",38.72,-9.14,0,10.3,92212,"Европа","Португальский","EUR"],
+      ["Республика Корея","🇰🇷","Сеул",37.57,126.98,9,51.7,100210,"Азия","Корейский","KRW"],
+      ["Россия","🇷🇺","Москва",55.76,37.62,3,144.4,17098246,"Европа и Азия","Русский","RUB"],
+      ["Руанда","🇷🇼","Кигали",-1.94,30.06,2,14.1,26338,"Африка","Киньяруанда, французский","RWF"],
+      ["Румыния","🇷🇴","Бухарест",44.43,26.10,2,19.0,238397,"Европа","Румынский","RON"],
+      ["Сальвадор","🇸🇻","Сан-Сальвадор",13.69,-89.22,-6,6.4,21041,"Америка","Испанский","USD"],
+      ["Самоа","🇼🇸","Апиа",-13.83,-171.76,13,0.22,2842,"Океания","Самоанский, английский","WST"],
+      ["Сан-Марино","🇸🇲","Сан-Марино",43.94,12.46,1,0.03,61,"Европа","Итальянский","EUR"],
+      ["Сан-Томе и Принсипи","🇸🇹","Сан-Томе",0.34,6.73,0,0.23,964,"Африка","Португальский","STN"],
+      ["Саудовская Аравия","🇸🇦","Эр-Рияд",24.71,46.68,3,36.9,2149690,"Ближний Восток","Арабский","SAR"],
+      ["Северная Македония","🇲🇰","Скопье",42.00,21.43,1,1.8,25713,"Европа","Македонский","MKD"],
+      ["Сейшельские Острова","🇸🇨","Виктория",-4.62,55.45,4,0.11,459,"Африка","Сейшельский, английский","SCR"],
+      ["Сенегал","🇸🇳","Дакар",14.72,-17.47,0,17.8,196722,"Африка","Французский","XOF"],
+      ["Сент-Винсент и Гренадины","🇻🇨","Кингстаун",13.16,-61.22,-4,0.1,389,"Америка","Английский","XCD"],
+      ["Сент-Китс и Невис","🇰🇳","Бастер",17.30,-62.72,-4,0.05,261,"Америка","Английский","XCD"],
+      ["Сент-Люсия","🇱🇨","Кастри",14.01,-60.99,-4,0.18,616,"Америка","Английский","XCD"],
+      ["Сербия","🇷🇸","Белград",44.79,20.45,1,6.6,88361,"Европа","Сербский","RSD"],
+      ["Сингапур","🇸🇬","Сингапур",1.35,103.82,8,5.9,734,"Азия","Английский, малайский, китайский","SGD"],
+      ["Сирия","🇸🇾","Дамаск",33.51,36.28,3,23.2,185180,"Ближний Восток","Арабский","SYP"],
+      ["Словакия","🇸🇰","Братислава",48.15,17.11,1,5.4,49035,"Европа","Словацкий","EUR"],
+      ["Словения","🇸🇮","Любляна",46.06,14.51,1,2.1,20273,"Европа","Словенский","EUR"],
+      ["Соломоновы Острова","🇸🇧","Хониара",-9.43,159.95,11,0.74,28896,"Океания","Английский","SBD"],
+      ["Сомали","🇸🇴","Могадишо",2.05,45.32,3,18.1,637657,"Африка","Сомалийский, арабский","SOS"],
+      ["Судан","🇸🇩","Хартум",15.50,32.56,2,48.1,1861484,"Африка","Арабский, английский","SDG"],
+      ["Суринам","🇸🇷","Парамарибо",5.85,-55.20,-3,0.62,163820,"Америка","Нидерландский","SRD"],
+      ["США","🇺🇸","Вашингтон",38.91,-77.04,-5,339.9,9833517,"Америка","Английский","USD"],
+      ["Сьерра-Леоне","🇸🇱","Фритаун",8.48,-13.23,0,8.8,71740,"Африка","Английский","SLE"],
+      ["Таджикистан","🇹🇯","Душанбе",38.56,68.79,5,10.1,143100,"Азия","Таджикский","TJS"],
+      ["Таиланд","🇹🇭","Бангкок",13.76,100.50,7,71.8,513120,"Азия","Тайский","THB"],
+      ["Танзания","🇹🇿","Додома",-6.16,35.75,3,67.4,945087,"Африка","Суахили, английский","TZS"],
+      ["Того","🇹🇬","Ломе",6.13,1.22,0,9.1,56785,"Африка","Французский","XOF"],
+      ["Тонга","🇹🇴","Нукуалофа",-21.14,-175.20,13,0.11,747,"Океания","Тонганский, английский","TOP"],
+      ["Тринидад и Тобаго","🇹🇹","Порт-оф-Спейн",10.66,-61.51,-4,1.5,5131,"Америка","Английский","TTD"],
+      ["Тувалу","🇹🇻","Фунафути",-8.52,179.20,12,0.01,26,"Океания","Тувалу, английский","AUD"],
+      ["Тунис","🇹🇳","Тунис",36.81,10.18,1,12.5,163610,"Африка","Арабский","TND"],
+      ["Туркменистан","🇹🇲","Ашхабад",37.96,58.33,5,6.5,488100,"Азия","Туркменский","TMT"],
+      ["Турция","🇹🇷","Анкара",39.93,32.86,3,85.8,783562,"Азия и Европа","Турецкий","TRY"],
+      ["Уганда","🇺🇬","Кампала",0.35,32.58,3,48.6,241038,"Африка","Английский, суахили","UGX"],
+      ["Узбекистан","🇺🇿","Ташкент",41.30,69.24,5,36.4,448978,"Азия","Узбекский","UZS"],
+      ["Украина","🇺🇦","Киев",50.45,30.52,2,37.0,603500,"Европа","Украинский","UAH"],
+      ["Уругвай","🇺🇾","Монтевидео",-34.90,-56.16,-3,3.4,176215,"Америка","Испанский","UYU"],
+      ["Фиджи","🇫🇯","Сува",-18.14,178.44,12,0.94,18274,"Океания","Английский, фиджийский","FJD"],
+      ["Филиппины","🇵🇭","Манила",14.60,120.98,8,117.3,300000,"Азия","Филиппинский, английский","PHP"],
+      ["Финляндия","🇫🇮","Хельсинки",60.17,24.94,2,5.6,338424,"Европа","Финский, шведский","EUR"],
+      ["Франция","🇫🇷","Париж",48.86,2.35,1,68.2,551695,"Европа","Французский","EUR"],
+      ["Хорватия","🇭🇷","Загреб",45.81,15.98,1,3.9,56594,"Европа","Хорватский","EUR"],
+      ["ЦАР","🇨🇫","Банги",4.39,18.56,1,5.7,622984,"Африка","Французский, санго","XAF"],
+      ["Чад","🇹🇩","Нджамена",12.13,15.05,1,18.3,1284000,"Африка","Французский, арабский","XAF"],
+      ["Черногория","🇲🇪","Подгорица",42.44,19.26,1,0.62,13812,"Европа","Черногорский","EUR"],
+      ["Чехия","🇨🇿","Прага",50.08,14.44,1,10.8,78867,"Европа","Чешский","CZK"],
+      ["Чили","🇨🇱","Сантьяго",-33.45,-70.67,-3,19.6,756102,"Америка","Испанский","CLP"],
+      ["Швейцария","🇨🇭","Берн",46.95,7.45,1,8.8,41285,"Европа","Немецкий, французский, итальянский","CHF"],
+      ["Швеция","🇸🇪","Стокгольм",59.33,18.07,1,10.5,450295,"Европа","Шведский","SEK"],
+      ["Шри-Ланка","🇱🇰","Шри-Джаяварденепура-Котте",6.91,79.88,5.5,21.9,65610,"Азия","Сингальский, тамильский","LKR"],
+      ["Эквадор","🇪🇨","Кито",-0.18,-78.47,-5,18.2,283561,"Америка","Испанский","USD"],
+      ["Экваториальная Гвинея","🇬🇶","Малабо",3.75,8.74,1,1.7,28051,"Африка","Испанский, французский","XAF"],
+      ["Эритрея","🇪🇷","Асмэра",15.32,38.93,3,3.7,117600,"Африка","Тигринья, арабский","ERN"],
+      ["Эсватини","🇸🇿","Мбабане",-26.31,31.13,2,1.2,17364,"Африка","Свати, английский","SZL"],
+      ["Эстония","🇪🇪","Таллин",59.44,24.75,2,1.36,45227,"Европа","Эстонский","EUR"],
+      ["Эфиопия","🇪🇹","Аддис-Абеба",9.01,38.75,3,126.5,1104300,"Африка","Амхарский","ETB"],
+      ["ЮАР","🇿🇦","Претория",-25.75,28.19,2,60.4,1221037,"Африка","Английский, зулу, африкаанс","ZAR"],
+      ["Южный Судан","🇸🇸","Джуба",4.86,31.57,2,11.1,644329,"Африка","Английский","SSP"],
+      ["Ямайка","🇯🇲","Кингстон",17.98,-76.79,-5,2.8,10991,"Америка","Английский","JMD"],
+      ["Япония","🇯🇵","Токио",35.68,139.65,9,123.3,377975,"Азия","Японский","JPY"]
+    ];
+    RAW_COUNTRIES.sort((a, b) => a[0].localeCompare(b[0], 'ru'));
+
+    const DETAILED_DATA = {
+      "Россия": {
+        cities: ["Москва", "Санкт-Петербург", "Новосибирск", "Екатеринбург", "Казань", "Владивосток"],
+        citiesCount: "1 117",
+        econ: "Крупнейшая ресурсно-индустриальная экономика Евразии с мощным энергетическим, металлургическим, космическим и аграрным секторами.",
+        products: ["Нефть и газ", "Атомные технологии", "Космическая техника", "Металлургия", "Зерно", "Авиастроение"],
+        exports: "Энергоносители, металлы, удобрения, пшеница, древесина, продукция машиностроения.",
+        resources: ["Нефть", "Природный газ", "Каменный уголь", "Железная руда", "Алмазы", "Золото", "Лесные массивы", "Пресная вода (Байкал)"],
+        facts: [
+          "Самая большая страна в мире по площади — охватывает 11 часовых поясов.",
+          "Озеро Байкал содержит около 20% всех мировых запасов незамерзающей пресной воды."
+        ]
+      },
+      "Таджикистан": {
+        cities: ["Душанбе", "Худжанд", "Бохтар", "Куляб", "Истаравшан"],
+        citiesCount: "18",
+        econ: "Горная страна с огромным гидроэнергетическим потенциалом. Основу экономики составляют алюминиевая промышленность, гидроэнергетика и сельское хозяйство.",
+        products: ["Алюминий", "Гидроэлектроэнергия", "Хлопок", "Фрукты и сухофрукты", "Цемент", "Текстиль"],
+        exports: "Первичный алюминий, электроэнергия, хлопковое волокно, руды и концентраты, свежие фрукты.",
+        resources: ["Гидроресурсы", "Золото", "Серебро", "Уран", "Полиметаллы", "Уголь", "Мрамор и гранит"],
+        facts: [
+          "Более 93% территории страны занимают горы — Памир называют «Крышей мира».",
+          "Рогунская ГЭС обладает самой высокой строящейся плотиной в мире."
+        ]
+      }
+    };
+
+    const REGION_PROFILES = {
+      "Европа": { econ: "Развитая сервисно-индустриальная экономика с высоким уровнем технологий, туризма и энергетики.", products: ["Машиностроение", "Фармацевтика", "Пищевые продукты", "Туризм", "ИТ-услуги"], exports: "Промышленное оборудование, медикаменты, продукты питания.", resources: ["Гидроэнергия", "Лес", "Строительный камень", "Соли"] },
+      "Азия": { econ: "Динамично развивающаяся экономика, сочетающая промышленность, сельское хозяйство, торговлю и туризм.", products: ["Текстиль", "Электроника", "Сельхозпродукция", "Стройматериалы"], exports: "Промышленные товары, текстиль, продукты питания, сырьё.", resources: ["Минеральные руды", "Уголь", "Природный газ", "Водные ресурсы"] },
+      "Азия и Кавказ": { econ: "Важный транзитный и энергетический узел между Европой и Азией.", products: ["Сельхозпродукция", "Вина", "Горнорудное сырьё", "Туризм"], exports: "Фрукты, вино, руды, электроэнергия.", resources: ["Медь и полиметаллы", "Минеральные воды", "Гидроресурсы", "Мрамор"] },
+      "Ближний Восток": { econ: "Экономика опирается на энергетику, торговлю, финансы и туризм.", products: ["Нефтехимия", "Энергетика", "Финансы", "Логистика"], exports: "Углеводороды, нефтехимия, металлы.", resources: ["Нефть", "Природный газ", "Фосфаты", "Солнечная энергия"] },
+      "Африка": { econ: "Развивающаяся ресурсно-аграрная экономика с растущим сектором услуг.", products: ["Сельхозкультуры", "Горнорудная продукция", "Текстиль", "Туризм"], exports: "Минеральное сырьё, кофе, какао, хлопок, фрукты.", resources: ["Золото и алмазы", "Медь и кобальт", "Нефть и газ", "Бокситы"] },
+      "Америка": { econ: "Экономика сочетает сельское хозяйство, торговлю, добычу ресурсов и туризм.", products: ["Продукты питания", "Туристические услуги", "Промышленные товары"], exports: "Аграрная продукция, минералы, кофе, фрукты.", resources: ["Нефть и газ", "Медь и серебро", "Лес", "Гидроресурсы"] },
+      "Океания": { econ: "Островная/морская экономика с опорой на туризм, рыболовство и сельское хозяйство.", products: ["Рыба и морепродукты", "Фрукты", "Туризм", "Древесина"], exports: "Морепродукты, тропические фрукты, полезные ископаемые.", resources: ["Морские биоресурсы", "Тропические леса", "Солнечная энергия"] }
+    };
+
+    function getSeasonalClimate(lat) {
+      const a = Math.abs(lat);
+      if (a < 15) return { spring: "🌸 +26…+31°C", summer: "☀️ +27…+33°C", autumn: "🌧️ +25…+30°C", winter: "🌤️ +24…+29°C" };
+      if (a < 30) return { spring: "🌸 +21…+28°C", summer: "☀️ +30…+39°C", autumn: "🍂 +22…+29°C", winter: "🌤️ +12…+20°C" };
+      if (a < 50) return { spring: "🌸 +10…+19°C", summer: "☀️ +22…+30°C", autumn: "🍂 +9…+18°C", winter: "❄️ −3…+6°C" };
+      return { spring: "🌸 +2…+12°C", summer: "☀️ +16…+24°C", autumn: "🍂 +3…+11°C", winter: "❄️ −12…−1°C" };
+    }
+
+    const COUNTRIES = RAW_COUNTRIES.map(raw => {
+      const [name, flag, capital, lat, lon, utcOffset, popMln, areaKm2, region, lang, currency] = raw;
+      const custom = DETAILED_DATA[name];
+      const profile = REGION_PROFILES[region] || REGION_PROFILES["Азия"];
+      const density = areaKm2 > 0 ? Math.round((popMln * 1_000_000) / areaKm2) : 0;
+      return {
+        name, flag, capital, lat, lon, utcOffset, popMln, areaKm2, density, region, lang, currency,
+        cities: custom ? custom.cities : [capital, "Региональные центры"],
+        citiesCount: custom ? custom.citiesCount : (popMln > 20 ? "40+" : popMln > 5 ? "15+" : "5+"),
+        econ: custom ? custom.econ : profile.econ,
+        products: custom ? custom.products : profile.products,
+        exports: custom ? custom.exports : profile.exports,
+        resources: custom ? custom.resources : profile.resources,
+        facts: custom ? custom.facts : [
+          `${name} расположена в регионе «${region}». Столица — ${capital}.`,
+          `Площадь государства — ${areaKm2.toLocaleString('ru-RU')} км².`
+        ],
+        seasons: getSeasonalClimate(lat)
+      };
+    });
+
+    // 2. Звёздный космос
+    const starsCanvas = document.getElementById('stars-canvas');
+    const sCtx = starsCanvas.getContext('2d');
+    let stars = [];
+    function resizeStars() {
+      starsCanvas.width = window.innerWidth;
+      starsCanvas.height = window.innerHeight;
+      const count = Math.min(340, Math.floor((window.innerWidth * window.innerHeight) / 4200));
+      stars = Array.from({ length: count }, () => ({
+        x: Math.random() * starsCanvas.width,
+        y: Math.random() * starsCanvas.height,
+        r: Math.random() * 1.5 + 0.3,
+        phase: Math.random() * Math.PI * 2,
+        speed: Math.random() * 0.02 + 0.006,
+        hue: Math.random() > 0.85 ? '186, 230, 253' : '255, 255, 255'
+      }));
+    }
+    function drawStars() {
+      sCtx.clearRect(0, 0, starsCanvas.width, starsCanvas.height);
+      for (const s of stars) {
+        s.phase += s.speed;
+        const alpha = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(s.phase));
+        sCtx.fillStyle = `rgba(${s.hue}, ${alpha.toFixed(3)})`;
+        sCtx.beginPath(); sCtx.arc(s.x, s.y, s.r, 0, Math.PI * 2); sCtx.fill();
+      }
+      requestAnimationFrame(drawStars);
+    }
+    resizeStars();
+    drawStars();
+
+    // 3. 3D Планета Земля (Three.js)
+    const globeContainer = document.getElementById('globe-container');
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 1000);
+    camera.position.set(0, 0, 5.2);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    globeContainer.appendChild(renderer.domElement);
+
+    const earthRoot = new THREE.Group();
+    scene.add(earthRoot);
+    const earthSpin = new THREE.Group();
+    earthRoot.add(earthSpin);
+
+    function createEarthTextures() {
+      const w = 1024, h = 512;
+      const dayCanvas = document.createElement('canvas');
+      dayCanvas.width = w; dayCanvas.height = h;
+      const ctx = dayCanvas.getContext('2d');
+      const oceanGrad = ctx.createLinearGradient(0, 0, 0, h);
+      oceanGrad.addColorStop(0, '#1e3a5f');
+      oceanGrad.addColorStop(0.5, '#0369a1');
+      oceanGrad.addColorStop(1, '#1e3a5f');
+      ctx.fillStyle = oceanGrad;
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.fillStyle = '#2d6a4f';
+      const blobs = [
+        [0.22,0.28,0.11,0.09],[0.18,0.22,0.09,0.07],[0.27,0.38,0.05,0.08],
+        [0.31,0.62,0.06,0.12],[0.34,0.72,0.04,0.10],
+        [0.54,0.26,0.08,0.07],[0.68,0.24,0.15,0.10],[0.78,0.34,0.09,0.09],[0.64,0.38,0.07,0.07],
+        [0.53,0.48,0.08,0.10],[0.55,0.62,0.05,0.10],[0.82,0.72,0.07,0.06]
+      ];
+      for (const [bx, by, rx, ry] of blobs) {
+        ctx.beginPath(); ctx.ellipse(bx * w, by * h, rx * w, ry * h, 0, 0, Math.PI * 2); ctx.fill();
+      }
+
+      const nightCanvas = document.createElement('canvas');
+      nightCanvas.width = w; nightCanvas.height = h;
+      const nCtx = nightCanvas.getContext('2d');
+      nCtx.fillStyle = '#000';
+      nCtx.fillRect(0, 0, w, h);
+      for (const c of COUNTRIES) {
+        const px = ((c.lon + 180) / 360) * w;
+        const py = ((90 - c.lat) / 180) * h;
+        const intensity = Math.min(1, 0.45 + Math.log10(Math.max(1, c.popMln)) * 0.25);
+        const radius = Math.max(4, Math.min(16, 4 + Math.sqrt(Math.max(1, c.popMln)) * 0.55));
+        const glow = nCtx.createRadialGradient(px, py, 0, px, py, radius);
+        glow.addColorStop(0, `rgba(255, 240, 175, ${intensity})`);
+        glow.addColorStop(0.35, `rgba(251, 191, 36, ${intensity * 0.72})`);
+        glow.addColorStop(1, 'rgba(251, 146, 60, 0)');
+        nCtx.fillStyle = glow;
+        nCtx.beginPath(); nCtx.arc(px, py, radius, 0, Math.PI * 2); nCtx.fill();
+      }
+      return { dayTex: new THREE.CanvasTexture(dayCanvas), nightTex: new THREE.CanvasTexture(nightCanvas) };
+    }
+
+    const { dayTex, nightTex } = createEarthTextures();
+    const loader = new THREE.TextureLoader();
+    loader.setCrossOrigin('anonymous');
+
+    const earthMaterial = new THREE.ShaderMaterial({
+      uniforms: {
+        dayTexture: { value: dayTex },
+        nightTexture: { value: nightTex },
+        sunDirection: { value: new THREE.Vector3(1, 0.2, 0.5).normalize() }
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        varying vec3 vNormalWorld;
+        void main() {
+          vUv = uv;
+          vNormalWorld = normalize(mat3(modelMatrix) * normal);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform sampler2D dayTexture;
+        uniform sampler2D nightTexture;
+        uniform vec3 sunDirection;
+        varying vec2 vUv;
+        varying vec3 vNormalWorld;
+        void main() {
+          vec3 N = normalize(vNormalWorld);
+          vec3 L = normalize(sunDirection);
+          float dotSun = dot(N, L);
+          float dayFactor = smoothstep(-0.18, 0.24, dotSun);
+          float twilight = exp(-pow(dotSun * 5.2, 2.0));
+          vec3 dayColor = texture2D(dayTexture, vUv).rgb * (0.86 + 0.42 * max(dotSun, 0.0));
+          vec3 rawNight = texture2D(nightTexture, vUv).rgb;
+          vec3 cityLights = pow(rawNight, vec3(0.88)) * vec3(2.4, 1.95, 1.15);
+          vec3 nightBase = texture2D(dayTexture, vUv).rgb * vec3(0.08, 0.14, 0.28) + cityLights;
+          vec3 finalColor = mix(nightBase, dayColor, dayFactor);
+          finalColor += vec3(1.0, 0.48, 0.18) * twilight * 0.34;
+          float rim = 1.0 - max(dot(N, vec3(0.0, 0.0, 1.0)), 0.0);
+          finalColor += vec3(0.20, 0.72, 1.0) * pow(rim, 2.7) * 0.68;
+          gl_FragColor = vec4(finalColor, 1.0);
+        }
+      `
+    });
+
+    loader.load('https://unpkg.com/three-globe@2.31.1/example/img/earth-blue-marble.jpg', tex => { earthMaterial.uniforms.dayTexture.value = tex; });
+    loader.load('https://unpkg.com/three-globe@2.31.1/example/img/earth-night.jpg', tex => { earthMaterial.uniforms.nightTexture.value = tex; });
+
+    const earthRadius = 1.55;
+    const earthMesh = new THREE.Mesh(new THREE.SphereGeometry(earthRadius, 64, 64), earthMaterial);
+    earthSpin.add(earthMesh);
+
+    const atmosMat = new THREE.ShaderMaterial({
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      side: THREE.BackSide,
+      vertexShader: `varying vec3 vNormal; void main() { vNormal = normalize(normalMatrix * normal); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `varying vec3 vNormal; void main() { float i = pow(0.65 - dot(vNormal, vec3(0.0,0.0,1.0)), 2.5); gl_FragColor = vec4(0.22,0.74,0.97,1.0) * i * 1.1; }`
+    });
+    earthRoot.add(new THREE.Mesh(new THREE.SphereGeometry(earthRadius * 1.12, 48, 48), atmosMat));
+
+    const markerGroup = new THREE.Group();
+    markerGroup.add(new THREE.Mesh(new THREE.SphereGeometry(0.04, 16, 16), new THREE.MeshBasicMaterial({ color: 0x38bdf8 })));
+    const markerRing = new THREE.Mesh(new THREE.RingGeometry(0.06, 0.095, 32), new THREE.MeshBasicMaterial({ color: 0x7dd3fc, side: THREE.DoubleSide, transparent: true, opacity: 0.9 }));
+    markerGroup.add(markerRing);
+    markerGroup.visible = false;
+    earthSpin.add(markerGroup);
+
+    const borderGroup = new THREE.Group();
+    earthSpin.add(borderGroup);
+    let worldGeoFeatures = [];
+
+    fetch('https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json')
+      .then(r => r.json())
+      .then(topology => {
+        if (window.topojson && topology.objects && topology.objects.countries) {
+          worldGeoFeatures = window.topojson.feature(topology, topology.objects.countries).features || [];
+          draw2DMap();
+        }
+      })
+      .catch(() => {});
+
+    function pointInRing(lon, lat, ring) {
+      let inside = false;
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const xi = ring[i][0], yi = ring[i][1], xj = ring[j][0], yj = ring[j][1];
+        const intersect = ((yi > lat) !== (yj > lat)) && (lon < (xj - xi) * (lat - yi) / ((yj - yi) || 1e-9) + xi);
+        if (intersect) inside = !inside;
+      }
+      return inside;
+    }
+
+    function findFeatureForCountry(country) {
+      for (const f of worldGeoFeatures) {
+        const g = f.geometry;
+        if (!g) continue;
+        if (g.type === 'Polygon' && pointInRing(country.lon, country.lat, g.coordinates[0])) return f;
+        if (g.type === 'MultiPolygon' && g.coordinates.some(poly => pointInRing(country.lon, country.lat, poly[0]))) return f;
+      }
+      return null;
+    }
+
+    function clearBorderHighlight() {
+      while (borderGroup.children.length > 0) {
+        const ch = borderGroup.children.pop();
+        if (ch.geometry) ch.geometry.dispose();
+        if (ch.material) ch.material.dispose();
+      }
+    }
+
+    function latLonToVec3(lat, lon, r) {
+      const phi = (90 - lat) * (Math.PI / 180);
+      const theta = (lon + 180) * (Math.PI / 180);
+      return new THREE.Vector3(-r * Math.sin(phi) * Math.cos(theta), r * Math.cos(phi), r * Math.sin(phi) * Math.sin(theta));
+    }
+
+    function drawCountryBorderOn3D(country) {
+      clearBorderHighlight();
+      const feature = findFeatureForCountry(country);
+      const rOuter = earthRadius + 0.018;
+      const lineMat = new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.98 });
+      const glowMat = new THREE.LineBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.72 });
+      if (feature && feature.geometry) {
+        const polys = feature.geometry.type === 'Polygon' ? [feature.geometry.coordinates] : feature.geometry.coordinates;
+        polys.forEach(poly => {
+          const ring = poly[0];
+          const pts = ring.map(([lon, lat]) => latLonToVec3(lat, lon, rOuter));
+          const ptsGlow = ring.map(([lon, lat]) => latLonToVec3(lat, lon, rOuter + 0.004));
+          borderGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), lineMat));
+          borderGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(ptsGlow), glowMat));
+        });
+      } else {
+        const radDeg = Math.max(2.5, Math.min(18, Math.sqrt(country.areaKm2) / 140));
+        const pts = [];
+        for (let i = 0; i <= 48; i++) {
+          const a = (i / 48) * Math.PI * 2;
+          pts.push(latLonToVec3(Math.max(-85, Math.min(85, country.lat + Math.sin(a) * radDeg * 0.7)), country.lon + Math.cos(a) * radDeg, rOuter));
+        }
+        borderGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), lineMat));
+      }
+    }
+
+    function updateSunDirection() {
+      const now = new Date();
+      const utcHours = now.getUTCHours() + now.getUTCMinutes() / 60 + now.getUTCSeconds() / 3600;
+      const sunLon = (12 - utcHours) * 15;
+      const dayOfYear = Math.floor((now - new Date(Date.UTC(now.getUTCFullYear(), 0, 0))) / 86400000);
+      const sunLat = 23.44 * Math.sin(((2 * Math.PI) / 365) * (dayOfYear - 81));
+      earthMaterial.uniforms.sunDirection.value.copy(latLonToVec3(sunLat, sunLon, 1).normalize());
+    }
+    updateSunDirection();
+    setInterval(updateSunDirection, 15000);
+
+    // 4. Полукруглое колесо выбора стран
+    const wheelViewport = document.getElementById('wheel-viewport');
+    const wheelItemsContainer = document.getElementById('wheel-items-container');
+    let selectedIndex = COUNTRIES.findIndex(c => c.name === 'Россия');
+    if (selectedIndex < 0) selectedIndex = 0;
+
+    function renderWheel() {
+      const isMobile = window.innerWidth <= 900;
+      const range = isMobile ? 4 : 7;
+      let html = '';
+      for (let offset = -range; offset <= range; offset++) {
+        const idx = (selectedIndex + offset + COUNTRIES.length) % COUNTRIES.length;
+        const c = COUNTRIES[idx];
+        const isActive = offset === 0;
+        const opacity = Math.max(0.18, 1 - Math.abs(offset) * (isMobile ? 0.22 : 0.13));
+        const scale = isActive ? 1.05 : Math.max(0.78, 1 - Math.abs(offset) * 0.04);
+        let style = '';
+        if (isMobile) {
+          const y = offset * 34;
+          style = `transform: translate(-50%, calc(-50% + ${y}px)) scale(${scale}); opacity: ${opacity};`;
+        } else {
+          const angle = offset * 9.5;
+          const x = Math.cos((angle * Math.PI) / 180) * 60 - 60;
+          const y = offset * 38;
+          style = `transform: translate(${x}px, calc(-50% + ${y}px)) scale(${scale}); opacity: ${opacity};`;
+        }
+        html += `<button class="wheel-item ${isActive ? 'active' : ''}" data-idx="${idx}" style="${style}"><span>${c.flag}</span><span>${c.name}</span></button>`;
+      }
+      wheelItemsContainer.innerHTML = html;
+      wheelItemsContainer.querySelectorAll('.wheel-item').forEach(btn => {
+        btn.addEventListener('click', () => {
+          selectCountryByIndex(Number(btn.dataset.idx));
+        });
+      });
+    }
+
+    function selectCountryByIndex(idx) {
+      selectedIndex = (idx + COUNTRIES.length) % COUNTRIES.length;
+      const c = COUNTRIES[selectedIndex];
+      document.getElementById('preview-flag').textContent = c.flag;
+      document.getElementById('preview-name').textContent = c.name;
+      document.getElementById('preview-meta').textContent = `Столица: ${c.capital} • ${c.region}`;
+      renderWheel();
+    }
+
+    wheelViewport.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      selectCountryByIndex(selectedIndex + (e.deltaY > 0 ? 1 : -1));
+    }, { passive: false });
+
+    let wheelDragY = null;
+    wheelViewport.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('.wheel-item')) return;
+      wheelDragY = e.clientY;
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (wheelDragY === null) return;
+      const diff = e.clientY - wheelDragY;
+      if (Math.abs(diff) > 28) {
+        selectCountryByIndex(selectedIndex + (diff < 0 ? 1 : -1));
+        wheelDragY = e.clientY;
+      }
+    });
+    window.addEventListener('pointerup', () => { wheelDragY = null; });
+
+    document.getElementById('wheel-prev').addEventListener('click', () => selectCountryByIndex(selectedIndex - 1));
+    document.getElementById('wheel-next').addEventListener('click', () => selectCountryByIndex(selectedIndex + 1));
+
+    // 5. Анимация глобуса и режимы приложения
+    let appMode = 'select'; // 'select' | 'view' | 'map'
+    let mapSubMode = '3d';
+    let targetPos = { x: 0.98, y: 0, scale: 1.08 };
+    let targetRot = { x: 0.35, y: -2.2 };
+    let spinExtra = 0;
+
+    function updateLayoutTargets() {
+      const isMobile = window.innerWidth <= 900;
+      if (appMode === 'select') targetPos = isMobile ? { x: 0, y: 0.95, scale: 0.72 } : { x: 0.98, y: 0, scale: 1.08 };
+      else if (appMode === 'map') targetPos = { x: 0, y: 0, scale: isMobile ? 0.92 : 1.18 };
+      else targetPos = isMobile ? { x: 0, y: 1.05, scale: 0.85 } : { x: -1.15, y: 0, scale: 1.28 };
+    }
+
+    function focusCountryOnGlobe(country) {
+      const pos = latLonToVec3(country.lat, country.lon, earthRadius + 0.015);
+      markerGroup.position.copy(pos);
+      markerGroup.lookAt(pos.clone().multiplyScalar(2));
+      markerGroup.visible = true;
+      drawCountryBorderOn3D(country);
+      const phi = (90 - country.lat) * (Math.PI / 180);
+      const theta = (country.lon + 180) * (Math.PI / 180);
+      targetRot.y = -theta + Math.PI / 2;
+      targetRot.x = Math.PI / 2 - phi;
+    }
+
+    function findNearestCountry(lat, lon) {
+      let bestIdx = 0, bestDist = Infinity;
+      for (let i = 0; i < COUNTRIES.length; i++) {
+        const c = COUNTRIES[i];
+        const dLat = c.lat - lat;
+        let dLon = Math.abs(c.lon - lon);
+        if (dLon > 180) dLon = 360 - dLon;
+        const dist = dLat * dLat + dLon * dLon;
+        if (dist < bestDist) { bestDist = dist; bestIdx = i; }
+      }
+      return bestIdx;
+    }
+
+    const raycaster = new THREE.Raycaster();
+    const pointerNDC = new THREE.Vector2();
+    let isDraggingGlobe = false;
+    let pointerDownPos = { x: 0, y: 0 };
+    let prevPointer = { x: 0, y: 0 };
+    globeContainer.addEventListener('pointerdown', (e) => {
+      isDraggingGlobe = true;
+      pointerDownPos = { x: e.clientX, y: e.clientY };
+      prevPointer = { x: e.clientX, y: e.clientY };
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!isDraggingGlobe) return;
+      targetRot.y += (e.clientX - prevPointer.x) * 0.006;
+      targetRot.x = Math.max(-1.2, Math.min(1.2, targetRot.x + (e.clientY - prevPointer.y) * 0.006));
+      prevPointer = { x: e.clientX, y: e.clientY };
+    });
+    window.addEventListener('pointerup', (e) => {
+      if (!isDraggingGlobe) return;
+      isDraggingGlobe = false;
+      const moved = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+      if (moved < 6 && appMode === 'map' && mapSubMode === '3d') {
+        pointerNDC.x = (e.clientX / window.innerWidth) * 2 - 1;
+        pointerNDC.y = -(e.clientY / window.innerHeight) * 2 + 1;
+        raycaster.setFromCamera(pointerNDC, camera);
+        const hits = raycaster.intersectObject(earthMesh);
+        if (hits.length > 0) {
+          const localPt = earthSpin.worldToLocal(hits[0].point.clone()).normalize();
+          const lat = 90 - Math.acos(Math.max(-1, Math.min(1, localPt.y))) * (180 / Math.PI);
+          const lon = Math.atan2(localPt.z, -localPt.x) * (180 / Math.PI) - 180;
+          selectCountryByIndex(findNearestCountry(lat, ((lon + 540) % 360) - 180));
+          openCountryPresentation();
+        }
+      }
+    });
+
+    globeContainer.addEventListener('wheel', (e) => {
+      if (appMode !== 'map' || mapSubMode !== '3d') return;
+      e.preventDefault();
+      targetPos.scale = Math.max(0.7, Math.min(2.2, targetPos.scale - e.deltaY * 0.001));
+    }, { passive: false });
+
+    function animate() {
+      requestAnimationFrame(animate);
+      earthRoot.position.x += (targetPos.x - earthRoot.position.x) * 0.07;
+      earthRoot.position.y += (targetPos.y - earthRoot.position.y) * 0.07;
+      const s = earthRoot.scale.x + (targetPos.scale - earthRoot.scale.x) * 0.07;
+      earthRoot.scale.setScalar(s);
+
+      if (appMode === 'select' && !isDraggingGlobe) targetRot.y += 0.0016;
+      if (spinExtra > 0.01) {
+        targetRot.y += spinExtra * 0.08;
+        spinExtra *= 0.92;
+      }
+
+      earthSpin.rotation.x += (targetRot.x - earthSpin.rotation.x) * 0.08;
+      earthSpin.rotation.y += (targetRot.y - earthSpin.rotation.y) * 0.08;
+
+      if (markerGroup.visible) {
+        const pulse = 1 + Math.sin(performance.now() * 0.006) * 0.3;
+        markerRing.scale.setScalar(pulse);
+      }
+      renderer.render(scene, camera);
+    }
+
+    // 6. Поиск, погода, презентация и 2D-карта
+    const selectorPanel = document.getElementById('selector-panel');
+    const selectorHeader = document.getElementById('selector-header');
+    const confirmCard = document.getElementById('confirm-card');
+    const presentation = document.getElementById('country-presentation');
+    const homeBtn = document.getElementById('home-btn');
+    const openMapBtn = document.getElementById('open-map-btn');
+    const mapModeBar = document.getElementById('map-mode-bar');
+    const map2dContainer = document.getElementById('map2d-container');
+    const map2dCanvas = document.getElementById('map2d-canvas');
+    const map2dCtx = map2dCanvas.getContext('2d');
+    const mapTooltip = document.getElementById('map-tooltip');
+    const mode3dBtn = document.getElementById('mode-3d-btn');
+    const mode2dBtn = document.getElementById('mode-2d-btn');
+    const slideDots = document.getElementById('slide-dots');
+    const slidesScroller = document.getElementById('slides-scroller');
+    let localClockTimer = null;
+
+    function attachSearch(inputId, resultsId, openAfterSelect) {
+      const inp = document.getElementById(inputId);
+      const res = document.getElementById(resultsId);
+      inp.addEventListener('input', () => {
+        const q = inp.value.trim().toLowerCase();
+        if (!q) { res.classList.add('hidden'); return; }
+        const matches = COUNTRIES.map((c, idx) => ({ c, idx }))
+          .filter(({ c }) => c.name.toLowerCase().includes(q) || c.capital.toLowerCase().includes(q))
+          .slice(0, 8);
+        res.innerHTML = matches.length
+          ? matches.map(({ c, idx }) => `<button data-idx="${idx}" class="w-full text-left px-3 py-2 rounded-xl hover:bg-sky-500/20 flex items-center gap-2.5 text-sm text-white cursor-pointer"><span>${c.flag}</span><span class="truncate font-medium">${c.name}</span></button>`).join('')
+          : `<div class="px-3 py-2 text-xs text-slate-400">Ничего не найдено</div>`;
+        res.querySelectorAll('button').forEach(btn => {
+          btn.addEventListener('click', () => {
+            selectCountryByIndex(Number(btn.dataset.idx));
+            inp.value = '';
+            res.classList.add('hidden');
+            if (openAfterSelect) openCountryPresentation();
+          });
+        });
+        res.classList.remove('hidden');
+      });
+    }
+    attachSearch('search-input', 'search-results', false);
+    attachSearch('map-search-input', 'map-search-results', true);
+
+    async function fetchLiveWeather(country) {
+      const tempEl = document.getElementById('c-temp');
+      const iconEl = document.getElementById('c-weather-icon');
+      const descEl = document.getElementById('c-weather-desc');
+      tempEl.textContent = '...'; descEl.textContent = 'Обновление…';
+      try {
+        const res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${country.lat}&longitude=${country.lon}&current_weather=true`);
+        const data = await res.json();
+        const cw = data.current_weather;
+        tempEl.textContent = `${Math.round(cw.temperature)}°C`;
+        iconEl.textContent = cw.weathercode === 0 ? '☀️' : cw.weathercode <= 3 ? '⛅' : '🌧️';
+        descEl.textContent = `Ветер ${Math.round(cw.windspeed)} км/ч`;
+      } catch {
+        const est = Math.round(28 - Math.abs(country.lat) * 0.48);
+        tempEl.textContent = `${est}°C`; iconEl.textContent = est < 5 ? '❄️' : '⛅'; descEl.textContent = 'Оценка по климату';
+      }
+    }
+
+    function updateLocalClock(offset) {
+      const now = new Date();
+      const local = new Date(now.getTime() + now.getTimezoneOffset() * 60000 + offset * 3600000);
+      document.getElementById('c-local-time').textContent =
+        `${String(local.getHours()).padStart(2,'0')}:${String(local.getMinutes()).padStart(2,'0')}:${String(local.getSeconds()).padStart(2,'0')}`;
+    }
+
+    function openCountryPresentation() {
+      const c = COUNTRIES[selectedIndex];
+      appMode = 'view';
+      updateLayoutTargets();
+      focusCountryOnGlobe(c);
+      document.getElementById('c-flag').textContent = c.flag;
+      document.getElementById('c-name').textContent = c.name;
+      document.getElementById('c-capital').textContent = c.capital;
+      document.getElementById('c-region-badge').textContent = c.region;
+      document.getElementById('c-utc-offset').textContent = `UTC${c.utcOffset >= 0 ? '+' : ''}${c.utcOffset}`;
+      if (localClockTimer) clearInterval(localClockTimer);
+      updateLocalClock(c.utcOffset);
+      localClockTimer = setInterval(() => updateLocalClock(c.utcOffset), 1000);
+      document.getElementById('c-seasons').innerHTML = `<div class="p-2 rounded-xl bg-white/5">${c.seasons.spring}</div><div class="p-2 rounded-xl bg-white/5">${c.seasons.summer}</div><div class="p-2 rounded-xl bg-white/5">${c.seasons.autumn}</div><div class="p-2 rounded-xl bg-white/5">${c.seasons.winter}</div>`;
+      document.getElementById('c-pop').textContent = c.popMln >= 1 ? `${c.popMln.toFixed(1)} млн` : `${Math.round(c.popMln * 1000)} тыс.`;
+      document.getElementById('c-area').textContent = `${c.areaKm2.toLocaleString('ru-RU')} км²`;
+      document.getElementById('c-density').textContent = `${c.density.toLocaleString('ru-RU')} / км²`;
+      document.getElementById('c-cities-count').textContent = c.citiesCount;
+      document.getElementById('c-cities').innerHTML = c.cities.map(city => `<span class="px-3 py-1 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-100">${city}</span>`).join('');
+      document.getElementById('c-lang').textContent = c.lang;
+      document.getElementById('c-currency').textContent = c.currency;
+      document.getElementById('c-econ-summary').textContent = c.econ;
+      document.getElementById('c-products').innerHTML = c.products.map(p => `<span class="px-3 py-1.5 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-100">⚙️ ${p}</span>`).join('');
+      document.getElementById('c-exports').textContent = c.exports;
+      document.getElementById('c-resources').innerHTML = c.resources.map(r => `<div class="px-3.5 py-2.5 rounded-xl bg-slate-900/60 border border-amber-400/20 text-sm text-amber-100 flex items-center gap-2"><span class="text-amber-400">◆</span><span>${r}</span></div>`).join('');
+      document.getElementById('c-resources-note').textContent = `Природные ресурсы ${c.name} играют важную роль в энергетике, промышленности и экспорте страны.`;
+      document.getElementById('c-coords').textContent = `${c.lat.toFixed(2)}° ${c.lat >= 0 ? 'с.ш.' : 'ю.ш.'}, ${c.lon.toFixed(2)}° ${c.lon >= 0 ? 'в.д.' : 'з.д.'}`;
+      document.getElementById('c-facts').innerHTML = c.facts.map(f => `<li class="p-3 rounded-2xl bg-slate-900/50 border border-white/10 flex gap-2.5"><span class="text-fuchsia-400 shrink-0">✦</span><span>${f}</span></li>`).join('');
+      fetchLiveWeather(c);
+
+      selectorPanel.classList.add('hidden-left');
+      selectorHeader.classList.add('hidden-left');
+      confirmCard.classList.add('hidden-left');
+      openMapBtn.classList.add('hidden-btn');
+      mapModeBar.classList.remove('visible');
+      map2dContainer.classList.remove('visible');
+      globeContainer.style.opacity = '1';
+      globeContainer.style.pointerEvents = 'auto';
+      presentation.classList.add('visible');
+      homeBtn.classList.add('visible');
+      slideDots.classList.add('visible');
+      slidesScroller.scrollTop = 0;
+    }
+
+    function openMapMode() {
+      appMode = 'map';
+      updateLayoutTargets();
+      selectorPanel.classList.add('hidden-left');
+      selectorHeader.classList.add('hidden-left');
+      confirmCard.classList.add('hidden-left');
+      openMapBtn.classList.add('hidden-btn');
+      presentation.classList.remove('visible');
+      slideDots.classList.remove('visible');
+      homeBtn.classList.add('visible');
+      mapModeBar.classList.add('visible');
+      setMapSubMode(mapSubMode);
+    }
+
+    function setMapSubMode(sub) {
+      mapSubMode = sub;
+      mode3dBtn.classList.toggle('active', sub === '3d');
+      mode2dBtn.classList.toggle('active', sub === '2d');
+      if (sub === '2d') {
+        map2dContainer.classList.add('visible');
+        globeContainer.style.opacity = '0.08';
+        globeContainer.style.pointerEvents = 'none';
+        draw2DMap();
+      } else {
+        map2dContainer.classList.remove('visible');
+        globeContainer.style.opacity = '1';
+        globeContainer.style.pointerEvents = 'auto';
+      }
+    }
+
+    function draw2DMap() {
+      const rect = map2dCanvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      map2dCanvas.width = rect.width * Math.min(window.devicePixelRatio || 1, 2);
+      map2dCanvas.height = rect.height * Math.min(window.devicePixelRatio || 1, 2);
+      const w = map2dCanvas.width, h = map2dCanvas.height, ctx = map2dCtx;
+      const bg = ctx.createLinearGradient(0, 0, 0, h);
+      bg.addColorStop(0, '#04122a'); bg.addColorStop(0.5, '#072247'); bg.addColorStop(1, '#04122a');
+      ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
+
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.1)';
+      for (let lon = -180; lon <= 180; lon += 30) { const x = ((lon + 180) / 360) * w; ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
+      for (let lat = -60; lat <= 60; lat += 30) { const y = ((90 - lat) / 180) * h; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
+
+      const activeFeature = findFeatureForCountry(COUNTRIES[selectedIndex]);
+      for (const f of worldGeoFeatures) {
+        const isSel = activeFeature && f === activeFeature;
+        ctx.fillStyle = isSel ? 'rgba(56, 189, 248, 0.42)' : 'rgba(22, 78, 99, 0.72)';
+        ctx.strokeStyle = isSel ? '#fde047' : 'rgba(125, 211, 252, 0.35)';
+        ctx.lineWidth = isSel ? 2.5 : 0.8;
+        const polys = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates;
+        polys.forEach(poly => {
+          ctx.beginPath();
+          poly[0].forEach(([lon, lat], i) => {
+            const x = ((lon + 180) / 360) * w, y = ((90 - lat) / 180) * h;
+            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          });
+          ctx.closePath(); ctx.fill(); ctx.stroke();
+        });
+      }
+
+      const now = new Date();
+      const sunLon = (12 - (now.getUTCHours() + now.getUTCMinutes() / 60)) * 15;
+      for (let x = 0; x < w; x += 6) {
+        let diff = Math.abs(((x / w) * 360 - 180) - sunLon);
+        if (diff > 180) diff = 360 - diff;
+        if (diff > 90) { ctx.fillStyle = 'rgba(2, 6, 23, 0.42)'; ctx.fillRect(x, 0, 6, h); }
+      }
+    }
+
+    map2dCanvas.addEventListener('mousemove', (e) => {
+      const rect = map2dCanvas.getBoundingClientRect();
+      const c = COUNTRIES[findNearestCountry(90 - ((e.clientY - rect.top) / rect.height) * 180, ((e.clientX - rect.left) / rect.width) * 360 - 180)];
+      mapTooltip.textContent = `${c.flag} ${c.name}`;
+      mapTooltip.style.left = `${e.clientX + 14}px`;
+      mapTooltip.style.top = `${e.clientY - 10}px`;
+      mapTooltip.classList.add('visible');
+    });
+    map2dCanvas.addEventListener('mouseleave', () => mapTooltip.classList.remove('visible'));
+    map2dCanvas.addEventListener('click', (e) => {
+      const rect = map2dCanvas.getBoundingClientRect();
+      selectCountryByIndex(findNearestCountry(90 - ((e.clientY - rect.top) / rect.height) * 180, ((e.clientX - rect.left) / rect.width) * 360 - 180));
+      openCountryPresentation();
+    });
+
+    function returnHome() {
+      appMode = 'select';
+      markerGroup.visible = false;
+      clearBorderHighlight();
+      spinExtra = Math.PI * 1.4;
+      updateLayoutTargets();
+      presentation.classList.remove('visible');
+      homeBtn.classList.remove('visible');
+      slideDots.classList.remove('visible');
+      mapModeBar.classList.remove('visible');
+      map2dContainer.classList.remove('visible');
+      globeContainer.style.opacity = '1';
+      globeContainer.style.pointerEvents = 'auto';
+      selectorPanel.classList.remove('hidden-left');
+      selectorHeader.classList.remove('hidden-left');
+      confirmCard.classList.remove('hidden-left');
+      openMapBtn.classList.remove('hidden-btn');
+    }
+
+    document.getElementById('confirm-btn').addEventListener('click', openCountryPresentation);
+    openMapBtn.addEventListener('click', openMapMode);
+    mode3dBtn.addEventListener('click', () => setMapSubMode('3d'));
+    mode2dBtn.addEventListener('click', () => setMapSubMode('2d'));
+    homeBtn.addEventListener('click', returnHome);
+    document.getElementById('home-btn-bottom').addEventListener('click', returnHome);
+
+    const dots = document.querySelectorAll('.slide-dot');
+    const slideCards = document.querySelectorAll('.slide-card');
+    slidesScroller.addEventListener('scroll', () => {
+      const mid = slidesScroller.scrollTop + slidesScroller.clientHeight * 0.4;
+      let cur = 0;
+      slideCards.forEach((card, i) => { if (card.offsetTop <= mid) cur = i; });
+      dots.forEach((d, i) => d.classList.toggle('active', i === cur));
+    });
+    dots.forEach(dot => dot.addEventListener('click', () => slideCards[Number(dot.dataset.slide)].scrollIntoView({ behavior: 'smooth' })));
+
+    function updateUtcClock() {
+      const now = new Date();
+      document.getElementById('utc-clock').textContent =
+        `${String(now.getUTCHours()).padStart(2,'0')}:${String(now.getUTCMinutes()).padStart(2,'0')}:${String(now.getUTCSeconds()).padStart(2,'0')}`;
+    }
+    updateUtcClock();
+    setInterval(updateUtcClock, 1000);
+
+    window.addEventListener('resize', () => {
+      resizeStars();
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      updateLayoutTargets();
+      renderWheel();
+      if (appMode === 'map' && mapSubMode === '2d') draw2DMap();
+    });
+
+    window.onload = () => {
+      updateLayoutTargets();
+      selectCountryByIndex(selectedIndex);
+      animate();
+    };
+  </script>
+</body>
+</html>
